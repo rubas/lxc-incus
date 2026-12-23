@@ -40,7 +40,23 @@ type listenerCommon struct {
 	writeBytes   atomic.Int64
 }
 
-func (e *listenerCommon) start() {
+// Start delivers events to the connection, beginning with those queued since the listener was added.
+func (e *listenerCommon) Start(connection EventListenerConnection) {
+	e.lock.Lock()
+
+	if e.IsClosed() {
+		e.lock.Unlock()
+		_ = connection.Close()
+		return
+	}
+
+	e.EventListenerConnection = connection
+	e.lock.Unlock()
+
+	go e.run()
+}
+
+func (e *listenerCommon) run() {
 	logger.Debug("Event listener server handler started", logger.Ctx{"id": e.id, "local": e.LocalAddr(), "remote": e.RemoteAddr()})
 
 	go e.writer()
@@ -49,16 +65,23 @@ func (e *listenerCommon) start() {
 	e.Close()
 }
 
+// isInternal returns true if the listener is read by the daemon itself.
+func (e *listenerCommon) isInternal() bool {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+
+	_, internal := e.EventListenerConnection.(*simpleListenerConnection)
+	return internal
+}
+
 // enqueue queues an event for delivery, failing if the listener is too far behind.
 func (e *listenerCommon) enqueue(event api.Event) error {
 	size := int64(len(event.Metadata))
 	pending := e.writeBytes.Add(size)
 
-	// The internal listener is read by the daemon itself and doesn't reconnect.
-	_, internal := e.EventListenerConnection.(*simpleListenerConnection)
-
 	// A listener with nothing else pending always gets the event, whatever its size.
-	if !internal && pending > eventQueueMaxBytes && pending > size {
+	// The internal listener always does too as it doesn't reconnect.
+	if pending > eventQueueMaxBytes && pending > size && !e.isInternal() {
 		e.writeBytes.Add(-size)
 		return errors.New("Event queue is full")
 	}
@@ -116,9 +139,18 @@ func (e *listenerCommon) Close() {
 		return
 	}
 
-	_ = e.EventListenerConnection.Close()
+	connection := e.EventListenerConnection
+	if connection != nil {
+		_ = connection.Close()
+	}
+
 	e.done.Cancel()
 	e.lock.Unlock()
+
+	// The listener was never started.
+	if connection == nil {
+		return
+	}
 
 	// Log outside of the lock, log entries are broadcast as events and may close other listeners.
 	logger.Debug("Event listener server handler stopped", logger.Ctx{"listener": e.ID(), "local": e.LocalAddr(), "remote": e.RemoteAddr()})
