@@ -37,12 +37,13 @@ func (l *InternalListener) startListener() {
 
 	l.listenerCtx, l.listenerCancel = context.WithCancel(l.ctx)
 	aEnd, bEnd := memorypipe.NewPipePair(l.listenerCtx)
-	listenerConnection := NewSimpleListenerConnection(aEnd)
 
-	l.listener, err = l.server.AddListener("", true, true, nil, listenerConnection, []string{"lifecycle", "logging", "network-acl"}, []EventSource{EventSourcePull}, nil, nil)
+	l.listener, err = l.server.AddListener("", true, true, nil, []string{"lifecycle", "logging", "network-acl"}, []EventSource{EventSourcePull}, nil, nil)
 	if err != nil {
 		return
 	}
+
+	l.listener.Start(NewSimpleListenerConnection(aEnd))
 
 	go func(ctx context.Context) {
 		l.listener.Wait(ctx)

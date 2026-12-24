@@ -47,6 +47,15 @@ func eventsSocket(d *Daemon, r *http.Request, w http.ResponseWriter) error {
 		typeStr = "logging,operation,lifecycle,config,device"
 	}
 
+	// Add the listener first as the client assumes it's getting events as soon as it's connected.
+	// As we don't know which project we are in, subscribe to events from all projects.
+	listener, err := d.events.AddListener("", true, true, nil, strings.Split(typeStr, ","), nil, nil, nil)
+	if err != nil {
+		return err
+	}
+
+	defer listener.Close()
+
 	var listenerConnection events.EventListenerConnection
 
 	// If the client has not requested a websocket connection then fallback to long polling event stream mode.
@@ -79,12 +88,7 @@ func eventsSocket(d *Daemon, r *http.Request, w http.ResponseWriter) error {
 		}
 	}
 
-	// As we don't know which project we are in, subscribe to events from all projects.
-	listener, err := d.events.AddListener("", true, true, nil, listenerConnection, strings.Split(typeStr, ","), nil, nil, nil)
-	if err != nil {
-		return err
-	}
-
+	listener.Start(listenerConnection)
 	listener.Wait(r.Context())
 
 	return nil

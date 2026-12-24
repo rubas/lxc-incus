@@ -37,11 +37,10 @@ func NewDevIncusServer(debug bool, verbose bool) *DevIncusServer {
 func (s *DevIncusServer) AddListener(instanceID int, connection EventListenerConnection, messageTypes []string) (*DevIncusListener, error) {
 	listener := &DevIncusListener{
 		listenerCommon: listenerCommon{
-			EventListenerConnection: connection,
-			messageTypes:            messageTypes,
-			done:                    cancel.New(context.Background()),
-			id:                      uuid.New().String(),
-			writeQueue:              make(chan api.Event, eventQueueSize),
+			messageTypes: messageTypes,
+			done:         cancel.New(context.Background()),
+			id:           uuid.New().String(),
+			writeQueue:   make(chan api.Event, eventQueueSize),
 		},
 		instanceID: instanceID,
 	}
@@ -55,7 +54,7 @@ func (s *DevIncusServer) AddListener(instanceID int, connection EventListenerCon
 
 	s.listeners[listener.id] = listener
 
-	go listener.start()
+	listener.Start(connection)
 
 	return listener, nil
 }

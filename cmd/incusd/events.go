@@ -174,8 +174,17 @@ func eventsSocket(s *state.State, r *http.Request, w http.ResponseWriter) error 
 		}
 	}
 
-	// Upgrade the connection to websocket as late as possible.
+	// Add the listener before upgrading the connection to websocket.
 	// This is because the client will assume it's getting events as soon as the upgrade is performed.
+	listener, err := s.Events.AddListener(projectName, allProjects, canViewPrivilegedEvents, projectPermissionFunc, types, excludeSources, recvFunc, excludeLocations)
+	if err != nil {
+		return err
+	}
+
+	defer listener.Close()
+
+	listener.SetRequestor(requestIdentity(r))
+
 	conn, err := ws.Upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		l.Warn("Failed upgrading event connection", logger.Ctx{"err": err})
@@ -184,15 +193,7 @@ func eventsSocket(s *state.State, r *http.Request, w http.ResponseWriter) error 
 
 	defer logger.WarnOnErrorExcept(conn.Close, []error{net.ErrClosed}, "Failed to close connection") // Ensure listener below ends when this function ends.
 
-	listenerConnection := events.NewWebsocketListenerConnection(conn)
-	listener, err := s.Events.AddListener(projectName, allProjects, canViewPrivilegedEvents, projectPermissionFunc, listenerConnection, types, excludeSources, recvFunc, excludeLocations)
-	if err != nil {
-		l.Warn("Failed to add event listener", logger.Ctx{"err": err})
-		return nil
-	}
-
-	listener.SetRequestor(requestIdentity(r))
-
+	listener.Start(events.NewWebsocketListenerConnection(conn))
 	listener.Wait(r.Context())
 
 	return nil

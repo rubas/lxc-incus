@@ -88,8 +88,8 @@ func (s *Server) CloseListeners(match func(protocol string, username string) boo
 	}
 }
 
-// AddListener creates and returns a new event listener.
-func (s *Server) AddListener(projectName string, allProjects bool, serverEvents bool, projectPermissionFunc auth.PermissionChecker, connection EventListenerConnection, messageTypes []string, excludeSources []EventSource, recvFunc EventHandler, excludeLocations []string) (*Listener, error) {
+// AddListener creates and returns a new event listener, events are queued until its Start function is called.
+func (s *Server) AddListener(projectName string, allProjects bool, serverEvents bool, projectPermissionFunc auth.PermissionChecker, messageTypes []string, excludeSources []EventSource, recvFunc EventHandler, excludeLocations []string) (*Listener, error) {
 	if allProjects && projectName != "" {
 		return nil, errors.New("Cannot specify project name when listening for events on all projects")
 	}
@@ -102,12 +102,11 @@ func (s *Server) AddListener(projectName string, allProjects bool, serverEvents 
 
 	listener := &Listener{
 		listenerCommon: listenerCommon{
-			EventListenerConnection: connection,
-			messageTypes:            messageTypes,
-			done:                    cancel.New(context.Background()),
-			id:                      uuid.New().String(),
-			recvFunc:                recvFunc,
-			writeQueue:              make(chan api.Event, eventQueueSize),
+			messageTypes: messageTypes,
+			done:         cancel.New(context.Background()),
+			id:           uuid.New().String(),
+			recvFunc:     recvFunc,
+			writeQueue:   make(chan api.Event, eventQueueSize),
 		},
 
 		allProjects:           allProjects,
@@ -126,8 +125,6 @@ func (s *Server) AddListener(projectName string, allProjects bool, serverEvents 
 	}
 
 	s.listeners[listener.id] = listener
-
-	go listener.start()
 
 	return listener, nil
 }
